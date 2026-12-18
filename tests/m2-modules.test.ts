@@ -19,6 +19,7 @@ it('registers all eight modules with byte-stable SVGs and enforces height invari
 it('invalidates spatial phases only when a referenced module geometry changes', () => {
   const p = project(true); try {
     p.run('module', 'define', [fixture('modules-actual-couture', 'MOD-BAY-GARMENT-1200.json')]);
+    p.run('phase', 'complete', ['survey']); p.run('phase', 'complete', ['modules']); p.run('plan', 'rebase'); p.run('phase', 'complete', ['floorplan']);
     const baseline = p.e.phases().find(p => p.id === 'floorplan')!.status;
     const m = p.e.modules()[0], input = path.join(p.root, 'module-update.json');
     m.dimensions_mm.depth += 10; fs.writeFileSync(input, json(m)); p.run('module', 'update', [input]);

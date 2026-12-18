@@ -2,6 +2,7 @@
 import { Engine, type Options } from '../../core/src/engine.ts';
 import { DomainError } from '../../core/src/errors.ts';
 import { ZodError } from 'zod';
+import { view, serve } from './view.ts';
 
 const help = { usage: 'ce [--root DIR] <command> [subcommand] [args] [--flags] [--pretty]', commands: { init: '--name NAME --scope interior,hvac [--serve] [--port 4173]', status: '', undo: '', phase: 'complete PHASE | reopen PHASE | append --scope hvac', survey: 'import FILE [--skeleton FILE] | record FILE | resolve FILE --id ID | assume --id A --target ID --param FIELD --axis X --datum REF --value MM --rationale TEXT --by OWNER | gaps | svg | lock', module: 'define FILE | update FILE | list | inspect ID | remove ID', plan: 'place FILE | move --id ID --x MM --y MM [--along-wall MM] | rotate --id ID --rot DEG | remove ID | batch FILE | rebase | list | validate [--allow-violations]', elev: 'sync | set --id ID --height MM | annotate FILE | validate', build: '[--validate-ids]', view: 'serve [--port 4173] | stop | snap --tab audit|modules|2d|3d [--wall ID] | focus --id ID | selected' } };
 export function parse(argv: string[]) {
@@ -27,7 +28,8 @@ async function main() {
     pretty = Boolean(options.pretty); command = positional[0] ?? 'help';
     if (options.help || command === 'help') { process.stdout.write(JSON.stringify({ ok: true, exit_code: 0, phase, command, data: help, diagnostics: [], artifacts: [] }, null, pretty ? 2 : undefined) + '\n'); return; }
     const engine = new Engine(String(options.root ?? process.cwd()));
-    const result = await engine.store.withLock(() => engine.run(command, positional[1] ?? '', positional.slice(2), options));
+    const result = await engine.store.withLock(() => command === 'build' ? engine.build(options) : command === 'hvac' ? engine.hvacCommand(positional[1] ?? '', positional.slice(2), options) : command === 'view' ? view(engine, positional[1] ?? '', options) : engine.run(command, positional[1] ?? '', positional.slice(2), options));
+    if (command === 'init' && options.serve) result.data.viewer = await serve(engine, options.port ? Number(options.port) : 4173);
     phase = engine.store.exists('.ce/phases.json') ? engine.phases().find(p => p.status === 'active')?.id ?? null : null;
     process.stdout.write(JSON.stringify({ ok: true, exit_code: 0, phase, command: positional.slice(0, 2).join(' '), data: result.data, diagnostics: result.diagnostics ?? [], artifacts: result.artifacts ?? [] }, null, pretty ? 2 : undefined) + '\n');
   } catch (error) {

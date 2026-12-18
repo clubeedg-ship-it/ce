@@ -1,1 +1,1 @@
-{"name":"@ce/cli","version":"0.1.0","private":true,"type":"module","bin":{"ce":"./src/index.ts"},"dependencies":{"@ce/core":"workspace:*"}}
+{"name":"@ce/cli","version":"0.1.0","private":true,"type":"module","bin":{"ce":"./bin/ce.mjs"},"dependencies":{"@ce/core":"workspace:*","tsx":"^4.0.0"}}

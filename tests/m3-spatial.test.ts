@@ -19,10 +19,20 @@ it('rejects vertical overflow atomically; scratch saves diagnostics and prevents
     expect(error.H_max_mm).toBe(2190); expect(error.Z_min_mm).toBe(2590);
     expect(() => p.run('phase', 'complete', ['floorplan'])).toThrow();
     expect(() => p.run('plan', 'validate')).toThrow();
+    expect(p.run('status').diagnostics!.some(d => d.code === 'vertical_clearance')).toBe(true);
     p.run('elev', 'sync', [], { 'allow-violations': true });
     expect(() => p.run('elev', 'validate')).toThrow();
     p.run('elev', 'set', [], { id: 'bay', height: '2100' });
     p.run('plan', 'validate'); p.run('elev', 'validate');
+  } finally { p.cleanup(); }
+});
+it('rejects a conflicting explicit snap and clears snapping on a free move', () => {
+  const p = prepare(); try {
+    const file = path.join(p.root, 'snap.json');
+    const i = { id: 'bay', module_id: p.e.modules()[0].id, x: 1000, y: 0, rot_deg: 0, snap: { wall_id: 'w_left', along_mm: 1000, wall_gap_mm: 20 } };
+    fs.writeFileSync(file, json(i)); expect(() => p.run('plan', 'place', [file], { 'allow-violations': true })).toThrow(/disagrees/);
+    i.y = 20; fs.writeFileSync(file, json(i)); p.run('plan', 'place', [file]);
+    p.run('plan', 'move', [], { id: 'bay', x: '1050', y: '20' }); expect(p.e.plan().instances[0].snap).toBeUndefined();
   } finally { p.cleanup(); }
 });
 it('evaluates the minimum sloped height over the clipped footprint and uses override plenum once', () => {

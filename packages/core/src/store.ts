@@ -39,7 +39,12 @@ export class Store {
       return reject('project_locked', 'Another process is operating on this project');
     }
     fs.writeFileSync(path.join(lock, 'pid'), String(process.pid));
-    try { this.recover(); return fn(); } finally { fs.rmSync(lock, { recursive: true, force: true }); }
+    let deferred = false;
+    try {
+      this.recover(); const result = fn();
+      if (result instanceof Promise) { deferred = true; return result.finally(() => fs.rmSync(lock, { recursive: true, force: true })) as T; }
+      return result;
+    } finally { if (!deferred) fs.rmSync(lock, { recursive: true, force: true }); }
   }
   recover() {
     if (!this.exists('.ce/journal.json')) return;

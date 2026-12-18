@@ -1,5 +1,5 @@
 import type { Shell, Module, Instance, Floorplan, Project, Elevation, Point, Polygon, Diagnostic } from './schemas.ts';
-import { footprint, transform, rect, intersect, difference, union, offset, totalArea, contains, signedArea, obstaclePolygons, close } from './geometry.ts';
+import { footprint, transform, rect, intersect, difference, union, offset, totalArea, contains, signedArea, simple, obstaclePolygons, close } from './geometry.ts';
 import { round } from './hash.ts';
 
 export function sat(a: Polygon, b: Polygon): boolean {
@@ -111,6 +111,8 @@ export function circulation(shell: Shell, plan: Floorplan, modules: Module[], pr
 }
 export function validate(shell: Shell, plan: Floorplan, modules: Module[], project: Project, elevation?: Elevation): Diagnostic[] {
   const diagnostics: Diagnostic[] = [];
+  for (const partition of plan.partitions) if (!simple(partition.polygon) || totalArea(difference([partition.polygon], [shell.interior_polygon])) > 0.001) diagnostics.push({ code: 'out_of_shell', message: `${partition.id}: partition must be simple and inside the shell`, ids: [partition.id] });
+  for (const opening of shell.openings) if (opening.kind === 'door' && opening.width_mm < project.rules.door_clearance_min_mm) diagnostics.push({ code: 'clearance_violations', message: `${opening.id}: door clear width is below the project minimum`, ids: [opening.id], width_mm: opening.width_mm, required_mm: project.rules.door_clearance_min_mm });
   const solids = obstaclePolygons(shell).concat(plan.partitions.map(p => ({ id: p.id, polygon: p.polygon, height: p.height_mm })));
   const placed = plan.instances.flatMap(i => {
     const m = modules.find(m => m.id === i.module_id);

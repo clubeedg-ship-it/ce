@@ -1,11 +1,12 @@
 import type { Survey, Shell, Module, Floorplan, Diagnostic, Polygon, Elevation } from './schemas.ts';
 import { sha256, round } from './hash.ts';
 import { footprint, obstaclePolygons } from './geometry.ts';
+import { clearances } from './spatial.ts';
 
 export const esc = (s: unknown) => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' })[c]!);
 export const poly = (p: Polygon, attrs = '') => `<polygon points="${p.map(p => p.map(v => round(v)).join(',')).join(' ')}" ${attrs}/>`;
 export function svg(body: string, bounds: [number, number, number, number], input: unknown): string {
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${bounds.join(' ')}" data-units="mm"><metadata>input_sha256:${sha256(input)}</metadata><style>text{font-family:monospace;font-size:110px;fill:#172b3a}polygon,line,path,rect{vector-effect:non-scaling-stroke} .assumed{stroke:#8b5cf6;stroke-dasharray:8 4}.conflict{stroke:#dc2626;fill:#dc262620;stroke-dasharray:6 4}</style>${body}</svg>\n`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${bounds[2]}mm" height="${bounds[3]}mm" viewBox="${bounds.join(' ')}" data-units="mm"><metadata>input_sha256:${sha256(input)}</metadata><style>text{font-family:monospace;font-size:110px;fill:#172b3a}polygon,line,path,rect{vector-effect:non-scaling-stroke} .assumed{stroke:#8b5cf6;stroke-dasharray:8 4}.conflict{stroke:#dc2626;fill:#dc262620;stroke-dasharray:6 4}</style>${body}</svg>\n`;
 }
 export function surveySvgs(s: Survey, shell?: Shell): Record<string, string> {
   const records = [...s.records].sort((a, b) => a.id.localeCompare(b.id));
@@ -28,7 +29,14 @@ export function planSvg(shell: Shell, plan: Floorplan, modules: Module[], diagno
     return `<g data-id="${esc(i.id)}" data-module="${esc(m.id)}">${poly(footprint(i, m), 'fill="#cbd5e1" stroke="#334155"')}<text x="${i.x}" y="${i.y}">${esc(i.id)}</text></g>`;
   }).join('');
   const conflicts = diagnostics.flatMap(d => Array.isArray(d.polygons) ? (d.polygons as Polygon[]).map(p => poly(p, 'class="conflict"')) : []).join('');
-  return svg(`<g data-layer="shell">${poly(shell.interior_polygon, 'fill="#fff" stroke="#172b3a"')}${obstaclePolygons(shell).map(o => poly(o.polygon, `data-id="${esc(o.id)}" fill="#94a3b8" stroke="#172b3a"`)).join('')}</g><g data-layer="ceiling_zones">${shell.ceiling_zones.map(z => poly(z.polygon, 'fill="none" stroke="#d97706" stroke-dasharray="6 4"')).join('')}</g><g data-layer="ids">${objects}</g><g data-layer="clearances">${conflicts}</g><g data-layer="dimensions"><text x="0" y="-120">${Math.max(...shell.interior_polygon.map(p => p[0]))} mm overall; ${diagnostics.length} diagnostic(s)</text></g>`, [-300, -400, Math.max(...shell.interior_polygon.map(p => p[0])) + 600, Math.max(...shell.interior_polygon.map(p => p[1])) + 800], { shell, plan, modules, diagnostics });
+  const envelopes = plan.instances.flatMap(i => { const m = modules.find(m => m.id === i.module_id)!; return clearances(i, m).map(p => poly(p, 'fill="#0ea5e908" stroke="#0ea5e955" stroke-dasharray="4 4"')); }).join('');
+  const flagged = new Set(diagnostics.flatMap(d => d.ids ?? []));
+  const dimensions = plan.instances.filter(i => flagged.has(i.id)).map(i => {
+    const points = footprint(i, modules.find(m => m.id === i.module_id)!), xs = points.map(p => p[0]), ys = points.map(p => p[1]);
+    const x = Math.min(...xs), y = Math.max(...ys) + 150, width = Math.max(...xs) - x, depth = Math.max(...ys) - Math.min(...ys);
+    return `<line x1="${x}" x2="${x + width}" y1="${y}" y2="${y}" stroke="#dc2626"/><text x="${x}" y="${y + 140}">${esc(i.id)} AABB ${round(width)} × ${round(depth)} mm</text>`;
+  }).join('');
+  return svg(`<g data-layer="shell">${poly(shell.interior_polygon, 'fill="#fff" stroke="#172b3a"')}${obstaclePolygons(shell).map(o => poly(o.polygon, `data-id="${esc(o.id)}" fill="#94a3b8" stroke="#172b3a"`)).join('')}</g><g data-layer="ceiling_zones">${shell.ceiling_zones.map(z => poly(z.polygon, 'fill="none" stroke="#d97706" stroke-dasharray="6 4"')).join('')}</g><g data-layer="clearances">${envelopes}${conflicts}</g><g data-layer="ids">${objects}</g><g data-layer="dimensions"><text x="0" y="-120">${Math.max(...shell.interior_polygon.map(p => p[0]))} mm overall; ${diagnostics.length} diagnostic(s)</text>${dimensions}</g>`, [-300, -400, Math.max(...shell.interior_polygon.map(p => p[0])) + 600, Math.max(...shell.interior_polygon.map(p => p[1])) + 800], { shell, plan, modules, diagnostics });
 }
 export function elevationSvgs(shell: Shell, plan: Floorplan, modules: Module[], elevation: Elevation): Record<string, string> {
   return Object.fromEntries([...shell.walls].sort((a, b) => a.id.localeCompare(b.id)).map(w => {

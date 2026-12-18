@@ -3,12 +3,14 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { Store } from './store.ts';
 import { json, sha256, canonical } from './hash.ts';
-import { projectSchema, phaseSchema, phaseNames, surveySchema, skeletonSchema, shellSchema, moduleSchema, instanceSchema, floorplanSchema, elevationSchema, annotationSchema, recordSchema, assumptionSchema, type Floorplan, type Project, type Shell, type Module, type Diagnostic } from './schemas.ts';
+import { projectSchema, phaseSchema, phaseNames, surveySchema, skeletonSchema, shellSchema, moduleSchema, instanceSchema, floorplanSchema, elevationSchema, hvacSchema, annotationSchema, recordSchema, assumptionSchema, type Floorplan, type Project, type Shell, type Module, type Diagnostic } from './schemas.ts';
 import { DomainError, reject } from './errors.ts';
 import { gaps, solve } from './survey.ts';
 import { surveySvgs, moduleSvgs, planSvg, elevationSvgs } from './svg.ts';
 import { validate, vertical } from './spatial.ts';
-import { snap } from './geometry.ts';
+import { snap, footprint, totalArea, difference } from './geometry.ts';
+import { compile, verifyIfc } from './ifc/compile.ts';
+import { checkMepClashes } from './ifc/clash.ts';
 
 export type Options = Record<string, string | boolean>;
 export type Result = { data: any; diagnostics?: Diagnostic[]; artifacts?: string[] };
@@ -27,13 +29,17 @@ export class Engine {
   phases() { return z.array(phaseSchema).parse(this.store.read('.ce/phases.json')); }
   survey() { return surveySchema.parse(this.store.read('survey/survey.json')); }
   skeleton() { return skeletonSchema.parse(this.store.read('survey/skeleton.json')); }
-  modules(): Module[] { return this.store.list('modules').map(f => moduleSchema.parse(this.store.read(`modules/${f}`))); }
+  modules(): Module[] { return this.store.list('modules').map(f => { const m = moduleSchema.parse(this.store.read(`modules/${f}`)); if (f !== m.id + '.json') reject('module_filename_mismatch', `Module ${m.id} must be stored as ${m.id}.json`); return m; }); }
   plan() { return floorplanSchema.parse(this.store.read('drawings/floorplan.state.json')); }
   elev() { return elevationSchema.parse(this.store.read('drawings/elevations.state.json')); }
+  hvac() { return this.store.exists('drawings/hvac.state.json') ? hvacSchema.parse(this.store.read('drawings/hvac.state.json')) : undefined; }
+  hvacHash() { return sha256({ hvac: this.hvac(), plan: this.plan(), modules: this.modules(), shell: this.shell(), elev: this.elev() }); }
   shell(): Shell {
     if (!this.store.exists('survey/shell.locked.json')) reject('shell_unlocked', 'Survey shell is not locked');
     const shell = shellSchema.parse(this.store.read('survey/shell.locked.json'));
-    if (shell.source_survey_sha256 !== sha256(this.survey()) || shell.source_skeleton_sha256 !== sha256(this.skeleton())) reject('invalidated_by_source_edit', 'Shell source has changed; re-lock the survey');
+    if (shell.source_survey_sha256 !== sha256(this.store.read('survey/survey.json')) || shell.source_skeleton_sha256 !== sha256(this.store.read('survey/skeleton.json'))) reject('invalidated_by_source_edit', 'Shell source has changed; re-lock the survey');
+    const { shell_rev, shell_sha256, source_survey_sha256, source_skeleton_sha256, ...geometry } = shell;
+    if (sha256(geometry) !== shell_sha256) reject('lock_corrupted', 'Locked geometry hash is invalid; re-lock the survey');
     return shell;
   }
   staleFrom(id: string, include = false) {
@@ -58,6 +64,14 @@ export class Engine {
     try { shell = this.shell(); } catch (e) { if (e instanceof DomainError) diagnostics.push(...e.diagnostics); else throw e; }
     const invalid = diagnostics.some(d => d.code === 'invalidated_by_source_edit');
     if (invalid) for (const p of phases) p.status = p.id === 'survey' ? 'active' : 'stale';
+    if (shell) {
+      const plan = this.plan();
+      if (plan.bound_shell_sha256 === shell.shell_sha256) {
+        diagnostics.push(...validate(shell, plan, this.modules(), project, this.elev()));
+        if (this.elev().bound_floorplan_sha256 && this.elev().bound_floorplan_sha256 !== sha256(plan)) diagnostics.push({ code: 'stale_elevations', message: 'Elevation binding is stale; run ce elev sync' });
+      } else if (plan.bound_shell_sha256 || plan.instances.length) diagnostics.push({ code: 'stale_floorplan', message: 'Floorplan binding is stale; run ce plan rebase' });
+      for (const p of phases.filter(p => p.status === 'active' && p.id === 'modules')) diagnostics.push(...this.gate(p.id));
+    }
     const data = { project, phases, lock_status: shell ? 'valid' : invalid ? 'invalidated_by_source_edit' : 'unlocked', shell_sha256: shell?.shell_sha256 ?? null, viewer: this.store.exists('.ce/viewer.pid') ? this.store.read('.ce/viewer.pid') : null, gate_blockers: diagnostics };
     if (invalid) throw new DomainError(diagnostics, data);
     return { data, diagnostics };
@@ -71,6 +85,18 @@ export class Engine {
     }
     if (phase === 'floorplan') { const shell = this.shell(); this.checkBinding(shell); return validate(shell, this.plan(), this.modules(), this.project(), this.elev()); }
     if (phase === 'elevations') { const shell = this.shell(); this.checkBinding(shell); const elev = this.elev(); if (elev.bound_floorplan_sha256 !== sha256(this.plan())) return [{ code: 'stale_elevations', message: 'Run ce elev sync' }]; return validate(shell, this.plan(), this.modules(), this.project(), elev); }
+    if (phase === 'model3d') {
+      if (!this.store.exists('.ce/build.json') || !this.store.exists('model/shop.ifc')) return [{ code: 'model_missing', message: 'Run ce build' }];
+      const current = compile(this.project(), this.shell(), this.plan(), this.modules(), this.elev(), this.hvac()?.instances);
+      const previous = this.store.read('.ce/build.json');
+      return previous.input_sha256 === current.input_sha256 && previous.ifc_sha256 === sha256(fs.readFileSync(this.store.file('model/shop.ifc'), 'utf8')) ? [] : [{ code: 'model_stale', message: 'Model is stale; run ce build' }];
+    }
+    if (phase === 'hvac_modules') return this.modules().some(m => m.ifc_class !== 'IfcFurnitureType') ? [] : [{ code: 'no_hvac_modules', message: 'Define at least one duct/terminal template' }];
+    if (phase === 'hvac_plan' || phase === 'hvac_elev') {
+      if (!this.hvac()?.instances.length) return [{ code: 'no_hvac_instances', message: 'Import HVAC instances first' }];
+      return this.store.exists('.ce/hvac-validation.json') && this.store.read('.ce/hvac-validation.json').input_sha256 === this.hvacHash() ? [] : [{ code: 'hvac_unvalidated', message: 'Run ce hvac validate' }];
+    }
+    if (phase === 'hvac_3d') return this.gate('model3d');
     return [{ code: 'gate_not_implemented', message: `${phase} gate not implemented yet` }];
   }
   phase(action: string, args: string[], o: Options): Result {
@@ -146,7 +172,7 @@ export class Engine {
     if (action === 'inspect') { const m = modules.find(m => m.id === args[0]); if (!m) reject('unknown_module', 'Module not registered'); return { data: m }; }
     if (action === 'remove') {
       const m = modules.find(m => m.id === args[0]); if (!m) reject('unknown_module', 'Module not registered');
-      if (this.plan().instances.some(i => i.module_id === m.id)) reject('module_in_use', 'Remove module instances first');
+      if ([...this.plan().instances, ...(this.hvac()?.instances ?? [])].some(i => i.module_id === m.id)) reject('module_in_use', 'Remove module instances first');
       this.store.commit({ [`modules/${m.id}.json`]: null, [`modules/${m.id}.plan.svg`]: null, [`modules/${m.id}.elev.svg`]: null }); return { data: { removed: m.id } };
     }
     if (!['define', 'update'].includes(action)) reject('unknown_command', 'Unknown module command');
@@ -158,6 +184,7 @@ export class Engine {
     m.module_sha256 = geometryHash(m);
     const artifacts = { [`modules/${m.id}.json`]: json(m), ...moduleSvgs(m) };
     if (previous && geometryHash(previous) !== m.module_sha256 && this.plan().instances.some(i => i.module_id === m.id)) artifacts['.ce/phases.json'] = json(this.staleFrom('floorplan', true));
+    else if (previous && geometryHash(previous) !== m.module_sha256 && this.hvac()?.instances.some(i => i.module_id === m.id)) artifacts['.ce/phases.json'] = json(this.staleFrom('hvac_plan', true));
     this.store.commit(artifacts); return { data: m, artifacts: Object.keys(artifacts) };
   }
   checkBinding(shell: Shell) {
@@ -176,7 +203,9 @@ export class Engine {
         if (!m) reject('unknown_module', 'Module not registered');
         if (plan.instances.some(v => v.id === i.id)) reject('duplicate_instance', 'Instance ID already exists');
         if (i.snap && !shell.walls.some(w => w.id === i.snap!.wall_id)) reject('unknown_wall', 'Snap host is missing');
-        plan.instances.push(snap(i, m, shell)); return;
+        const projected = snap(i, m, shell);
+        if (i.snap && (Math.abs(projected.x - i.x) > 0.001 || Math.abs(projected.y - i.y) > 0.001 || Math.abs(((projected.rot_deg - i.rot_deg + 540) % 360) - 180) > 0.000001)) reject('snap_mismatch', 'Explicit position/rotation disagrees with wall snap');
+        plan.instances.push(projected); return;
       }
       const i = plan.instances.find(v => v.id === op.id);
       if (!i) reject('unknown_instance', 'Instance ID not found');
@@ -230,9 +259,52 @@ export class Engine {
     const changes = { 'drawings/elevations.state.json': json(elev), ...elevationSvgs(drawingShell, plan, modules, elev), '.ce/phases.json': json(phases) };
     this.store.commit(changes); return { data: elev, diagnostics, artifacts: Object.keys(changes) };
   }
+  async build(o: Options): Promise<Result> {
+    const shell = this.shell(); this.checkBinding(shell);
+    for (const id of ['survey', 'modules', 'floorplan', 'elevations']) if (this.phases().find(p => p.id === id)?.status !== 'completed') reject('phase_incomplete', `${id} must be completed before building`);
+    if (this.elev().bound_floorplan_sha256 !== sha256(this.plan())) reject('stale_elevations', 'Run ce elev sync');
+    const diagnostics = validate(shell, this.plan(), this.modules(), this.project(), this.elev());
+    if (diagnostics.length) throw new DomainError(diagnostics);
+    const hvac = this.hvac();
+    if (hvac?.instances.length) {
+      this.checkHvacState(hvac);
+      for (const id of ['hvac_modules', 'hvac_plan', 'hvac_elev']) if (this.phases().find(p => p.id === id)?.status !== 'completed') reject('phase_incomplete', `${id} must be completed before building HVAC`);
+    }
+    const built = compile(this.project(), shell, this.plan(), this.modules(), this.elev(), hvac?.instances);
+    const verification = await verifyIfc(built.content, Boolean(o['validate-ids']));
+    const clash = await checkMepClashes(built.content, hvac?.instances.length ?? 0);
+    const report = { input_sha256: built.input_sha256, ifc_sha256: sha256(built.content), verification, clash };
+    const phases = this.phases(); phases.find(p => p.id === 'model3d')!.status = 'active';
+    const artifacts = { 'model/shop.ifc': built.content, 'model/selection.json': json(built.selection), '.ce/build.json': json(report), '.ce/phases.json': json(phases), 'drawings/floorplan.svg': planSvg(shell, this.plan(), this.modules(), []) };
+    this.store.commit(artifacts); return { data: report, artifacts: Object.keys(artifacts) };
+  }
+  checkHvacState(hvac: z.infer<typeof hvacSchema>) {
+    const shell = this.shell(); this.checkBinding(shell);
+    if (hvac.bound_shell_sha256 !== shell.shell_sha256 || hvac.bound_floorplan_sha256 !== sha256(this.plan())) reject('stale_hvac', 'HVAC bindings are stale; import a rebased state');
+    const ids = new Set(this.plan().instances.map(i => i.id));
+    for (const i of hvac.instances) {
+      if (ids.has(i.id)) reject('duplicate_instance', 'HVAC IDs must be unique across scopes'); ids.add(i.id);
+      const m = this.modules().find(m => m.id === i.module_id); if (!m || m.ifc_class === 'IfcFurnitureType') reject('invalid_hvac_module', 'HVAC instances require duct/terminal modules');
+      if (i.snap) reject('hvac_snap', 'HVAC uses explicit world positions; remove snap');
+      if (totalArea(difference([footprint(i, m)], [shell.interior_polygon])) > 0.001) reject('out_of_shell', 'HVAC footprint outside shell');
+    }
+  }
+  async hvacCommand(action: string, args: string[], o: Options): Promise<Result> {
+    if (!this.phases().some(p => p.id === 'hvac_modules')) reject('scope_missing', 'Append hvac scope first');
+    const state = action === 'import' ? hvacSchema.parse(readInput(args[0] ?? required(o, 'file'))) : this.hvac()!;
+    if (!['import', 'validate'].includes(action)) reject('unknown_command', 'Use hvac import or validate');
+    this.checkHvacState(state);
+    const built = compile(this.project(), this.shell(), this.plan(), this.modules(), this.elev(), state.instances);
+    const report = await checkMepClashes(built.content, state.instances.length);
+    const hash = sha256({ hvac: state, plan: this.plan(), modules: this.modules(), shell: this.shell(), elev: this.elev() });
+    const changes: Record<string, string> = { '.ce/hvac-validation.json': json({ input_sha256: hash, report }) };
+    if (action === 'import') { changes['drawings/hvac.state.json'] = json(state); const phases = this.staleFrom('hvac_plan'); phases.find(p => p.id === 'hvac_plan')!.status = 'active'; changes['.ce/phases.json'] = json(phases); }
+    this.store.commit(changes); return { data: report, artifacts: Object.keys(changes) };
+  }
   run(command: string, action: string, args: string[], o: Options): Result {
     if (command === 'init') return this.init(o);
     this.project();
+    if (this.store.exists('survey/shell.locked.json') && !['status', 'undo', 'survey'].includes(command) && !(command === 'phase' && action === 'reopen')) this.shell();
     if (command === 'status') return this.status();
     if (command === 'undo') return { data: { restored: this.store.undo() } };
     if (command === 'survey') return this.surveyCommand(action, args, o);

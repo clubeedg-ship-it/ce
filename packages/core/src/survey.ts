@@ -37,7 +37,7 @@ export function solve(surveyInput: unknown, skeletonInput: unknown, tolerance: n
       const field = expr.field ?? 'value_mm';
       if (!r || !['verified', 'assumed'].includes(r.status)) { unconstrained.push(path); return 0; }
       const a = survey.assumptions.find(a => r.assumption_ids?.includes(a.id) && a.param === field && a.target_ref === r.id);
-      const value = a?.value ?? (r as any)[field];
+      const value = a?.value ?? field.split('.').reduce((value: any, key) => value && Object.hasOwn(value, key) ? value[key] : undefined, r);
       if (typeof value !== 'number' || !Number.isFinite(value)) { unconstrained.push(path); return 0; } return value;
     }
     const values = expr.args.map((v, i) => expression(v, `${path}.${i}`));
@@ -82,7 +82,13 @@ export function solve(surveyInput: unknown, skeletonInput: unknown, tolerance: n
   for (let i = 0; i < shell.ceiling_zones.length; i++) for (let j = i + 1; j < shell.ceiling_zones.length; j++) if (totalArea(intersect([shell.ceiling_zones[i].polygon], [shell.ceiling_zones[j].polygon])) > 0.001) fail('ceiling_overlap', 'Ceiling zones overlap', [shell.ceiling_zones[i].id, shell.ceiling_zones[j].id]);
   if (totalArea(difference([shell.interior_polygon], union(shell.ceiling_zones.map(z => z.polygon)))) >= 1) fail('ceiling_uncovered', 'Ceiling zones must cover the entire shell');
   if (!diagnostics.some(d => d.code === 'invalid_normal')) {
-    try { for (const o of obstaclePolygons(shell)) if (!simple(o.polygon) || totalArea(difference([o.polygon], [shell.interior_polygon])) > 0.001) fail('obstacle_outside', 'Obstacle must lie inside the shell', [o.id]); }
+    try { for (const o of obstaclePolygons(shell)) {
+      if (!simple(o.polygon) || totalArea(difference([o.polygon], [shell.interior_polygon])) > 0.001) fail('obstacle_outside', 'Obstacle must lie inside the shell', [o.id]);
+      if (shell.obstacles.find(v => v.id === o.id)?.kind === 'stair_zone') {
+        const xs = o.polygon.map(p => p[0]), ys = o.polygon.map(p => p[1]);
+        if (o.polygon.length !== 5 || Math.abs(totalArea([o.polygon]) - (Math.max(...xs) - Math.min(...xs)) * (Math.max(...ys) - Math.min(...ys))) > 0.001) fail('unsupported_stair_topology', 'This release requires an axis-aligned rectangular straight stair zone', [o.id]);
+      }
+    } }
     catch (e) { fail('obstacle_host', String(e)); }
   }
   if (diagnostics.length) throw new DomainError(diagnostics);

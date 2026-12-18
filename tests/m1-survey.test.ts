@@ -67,6 +67,7 @@ describe('M1 survey and state', () => {
       const cli = path.resolve('packages/cli/src/index.ts');
       const call = (args: string[]) => spawnSync(process.execPath, ['--import', 'tsx', cli, '--root', p.root, ...args], { encoding: 'utf8' });
       const ok = call(['status']); expect(ok.status).toBe(0); expect(JSON.parse(ok.stdout).ok).toBe(true);
+      const executable = spawnSync(process.execPath, [path.resolve('packages/cli/bin/ce.mjs'), 'status'], { cwd: p.root, encoding: 'utf8' }); expect(executable.status).toBe(0); expect(JSON.parse(executable.stdout).ok).toBe(true);
       const domain = call(['survey', 'lock']); expect(domain.status).toBe(2); expect(JSON.parse(domain.stdout).exit_code).toBe(2);
       const io = call(['survey', 'import', '/nonexistent/ce.json']); expect(io.status).toBe(1); expect(JSON.parse(io.stdout).exit_code).toBe(1);
     } finally { p.cleanup(); }
