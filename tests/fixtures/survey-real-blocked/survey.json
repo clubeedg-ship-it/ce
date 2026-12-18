@@ -1,0 +1,336 @@
+{
+  "records": [
+    {
+      "id": "M01",
+      "axis": "X",
+      "kind": "overall_length",
+      "status": "verified",
+      "source_ref": "user-handoff/table-A",
+      "raw_text": "27200",
+      "value_mm": 27200
+    },
+    {
+      "id": "M02",
+      "axis": "X",
+      "kind": "mk_offset",
+      "status": "verified",
+      "source_ref": "user-handoff/table-A",
+      "raw_text": "4200",
+      "value_mm": 4200
+    },
+    {
+      "id": "M03",
+      "axis": "X",
+      "kind": "mk_width",
+      "status": "verified",
+      "source_ref": "user-handoff/table-A",
+      "raw_text": "1100",
+      "value_mm": 1100
+    },
+    {
+      "id": "M27",
+      "axis": "X",
+      "kind": "mk_width",
+      "status": "verified",
+      "source_ref": "user-handoff/table-A",
+      "raw_text": "1100",
+      "value_mm": 1100
+    },
+    {
+      "id": "M05",
+      "axis": "Y",
+      "kind": "front_width",
+      "status": "unlocated",
+      "source_ref": "user-handoff/table-A",
+      "raw_text": "3500",
+      "value_mm": 3500,
+      "station_x_mm": null
+    },
+    {
+      "id": "M07",
+      "axis": "Z",
+      "kind": "front_height",
+      "status": "unlocated",
+      "source_ref": "user-handoff/table-A",
+      "raw_text": "3527",
+      "value_mm": 3527,
+      "station_x_mm": null
+    },
+    {
+      "id": "M08",
+      "axis": "XY",
+      "kind": "column_size",
+      "status": "unlocated",
+      "source_ref": "user-handoff/table-A",
+      "raw_text": "None",
+      "size_mm": [
+        300,
+        300
+      ],
+      "note": "Column X/Y datum missing"
+    },
+    {
+      "id": "M09",
+      "axis": "X|Y",
+      "kind": "column_offset",
+      "status": "unlocated",
+      "source_ref": "user-handoff/table-A",
+      "raw_text": "400",
+      "value_mm": 400,
+      "note": "Axis and datum ambiguous"
+    },
+    {
+      "id": "M13",
+      "axis": "Y",
+      "kind": "rear_width",
+      "status": "conflict",
+      "source_ref": "user-handoff/table-A",
+      "raw_text": "4510",
+      "value_mm": 4510,
+      "conflict_group": "R2"
+    },
+    {
+      "id": "M19",
+      "axis": "X",
+      "kind": "rear_block_length",
+      "status": "verified",
+      "source_ref": "user-handoff/table-A",
+      "raw_text": "3200",
+      "value_mm": 3200
+    },
+    {
+      "id": "M20",
+      "axis": "Z",
+      "kind": "rear_height",
+      "status": "unlocated",
+      "source_ref": "user-handoff/table-A",
+      "raw_text": "2744",
+      "value_mm": 2744,
+      "station_x_mm": null
+    },
+    {
+      "id": "M26",
+      "axis": "Y",
+      "kind": "mk_depth",
+      "status": "verified",
+      "source_ref": "user-handoff/table-A",
+      "raw_text": "300",
+      "value_mm": 300
+    },
+    {
+      "id": "M17",
+      "axis": "Y",
+      "kind": "transcription",
+      "status": "conflict",
+      "source_ref": "user-handoff/table-A",
+      "raw_text": "None",
+      "conflict_group": "R2",
+      "readings": [
+        {
+          "value_mm": 2300,
+          "source_ref": "user-handoff/forensic-svg",
+          "raw_text": "2300"
+        },
+        {
+          "value_mm": 2880,
+          "source_ref": "user-handoff/paper-sketch",
+          "raw_text": "2880"
+        }
+      ],
+      "note": "Both readings retained; source images were not supplied"
+    },
+    {
+      "id": "M18",
+      "axis": "Y",
+      "kind": "transcription",
+      "status": "conflict",
+      "source_ref": "user-handoff/table-A",
+      "raw_text": "None",
+      "conflict_group": "R2",
+      "readings": [
+        {
+          "value_mm": 1100,
+          "source_ref": "user-handoff/forensic-svg",
+          "raw_text": "1100"
+        },
+        {
+          "value_mm": 1160,
+          "source_ref": "user-handoff/paper-sketch",
+          "raw_text": "1160"
+        }
+      ],
+      "note": "Both readings retained; source images were not supplied"
+    },
+    {
+      "id": "M25",
+      "axis": "Z",
+      "kind": "transcription",
+      "status": "conflict",
+      "source_ref": "user-handoff/table-A",
+      "raw_text": "None",
+      "conflict_group": "HEIGHT",
+      "readings": [
+        {
+          "value_mm": 2500,
+          "source_ref": "user-handoff/forensic-svg",
+          "raw_text": "2500"
+        },
+        {
+          "value_mm": 2590,
+          "source_ref": "user-handoff/paper-sketch",
+          "raw_text": "2590"
+        }
+      ],
+      "note": "Both readings retained; source images were not supplied"
+    },
+    {
+      "id": "M21",
+      "axis": "Z",
+      "kind": "height_station",
+      "status": "unlocated",
+      "source_ref": "user-handoff/table-A",
+      "raw_text": "3527",
+      "value_mm": 3527,
+      "station_x_mm": null
+    },
+    {
+      "id": "M22",
+      "axis": "Z",
+      "kind": "height_station",
+      "status": "unlocated",
+      "source_ref": "user-handoff/table-A",
+      "raw_text": "3464",
+      "value_mm": 3464,
+      "station_x_mm": null
+    },
+    {
+      "id": "M23",
+      "axis": "Z",
+      "kind": "height_station",
+      "status": "unlocated",
+      "source_ref": "user-handoff/table-A",
+      "raw_text": "2744",
+      "value_mm": 2744,
+      "station_x_mm": null
+    },
+    {
+      "id": "M24",
+      "axis": "Z",
+      "kind": "height_station",
+      "status": "unlocated",
+      "source_ref": "user-handoff/table-A",
+      "raw_text": "2710",
+      "value_mm": 2710,
+      "station_x_mm": null
+    },
+    {
+      "id": "OBS-01",
+      "axis": "X|Y",
+      "kind": "crossed_out_front_width",
+      "status": "unmapped",
+      "source_ref": "user-handoff/table-A",
+      "raw_text": "3800",
+      "value_mm": 3800,
+      "note": "Unbadged observation; canonical Mxx mapping unavailable"
+    },
+    {
+      "id": "OBS-02",
+      "axis": "X|Y",
+      "kind": "uncertain_width_station",
+      "status": "unmapped",
+      "source_ref": "user-handoff/table-A",
+      "raw_text": "4200",
+      "value_mm": 4200,
+      "note": "Unbadged observation; canonical Mxx mapping unavailable"
+    },
+    {
+      "id": "OBS-03",
+      "axis": "X|Y",
+      "kind": "stair_clear_width",
+      "status": "unmapped",
+      "source_ref": "user-handoff/table-A",
+      "raw_text": "3070",
+      "value_mm": 3070,
+      "note": "Unbadged observation; canonical Mxx mapping unavailable"
+    },
+    {
+      "id": "OBS-04",
+      "axis": "X|Y",
+      "kind": "second_rear_width",
+      "status": "unmapped",
+      "source_ref": "user-handoff/table-A",
+      "raw_text": "4510",
+      "value_mm": 4510,
+      "note": "Unbadged observation; canonical Mxx mapping unavailable"
+    },
+    {
+      "id": "OBS-05",
+      "axis": "X|Y",
+      "kind": "rear_wall_segment",
+      "status": "unmapped",
+      "source_ref": "user-handoff/table-A",
+      "raw_text": "8600",
+      "value_mm": 8600,
+      "note": "Unbadged observation; canonical Mxx mapping unavailable"
+    },
+    {
+      "id": "OBS-06",
+      "axis": "X|Y",
+      "kind": "uncertain_step_or_10_degrees",
+      "status": "unmapped",
+      "source_ref": "user-handoff/table-A",
+      "raw_text": "100",
+      "value_mm": 100,
+      "note": "Unbadged observation; canonical Mxx mapping unavailable"
+    },
+    {
+      "id": "OBS-07",
+      "axis": "X|Y",
+      "kind": "rear_segment",
+      "status": "unmapped",
+      "source_ref": "user-handoff/table-A",
+      "raw_text": "3200",
+      "value_mm": 3200,
+      "note": "Unbadged observation; canonical Mxx mapping unavailable"
+    },
+    {
+      "id": "OBS-08",
+      "axis": "X|Y",
+      "kind": "rear_segment",
+      "status": "unmapped",
+      "source_ref": "user-handoff/table-A",
+      "raw_text": "1800",
+      "value_mm": 1800,
+      "note": "Unbadged observation; canonical Mxx mapping unavailable"
+    },
+    {
+      "id": "OBS-09",
+      "axis": "X|Y",
+      "kind": "drop_ceiling_x",
+      "status": "unmapped",
+      "source_ref": "user-handoff/table-A",
+      "raw_text": "None",
+      "note": "Unbadged observation; canonical Mxx mapping unavailable"
+    },
+    {
+      "id": "OBS-10",
+      "axis": "X|Y",
+      "kind": "stair_start_end_width",
+      "status": "unmapped",
+      "source_ref": "user-handoff/table-A",
+      "raw_text": "None",
+      "note": "Unbadged observation; canonical Mxx mapping unavailable"
+    },
+    {
+      "id": "OBS-11",
+      "axis": "X|Y",
+      "kind": "front_width_transition",
+      "status": "unmapped",
+      "source_ref": "user-handoff/table-A",
+      "raw_text": "None",
+      "note": "Unbadged observation; canonical Mxx mapping unavailable"
+    }
+  ],
+  "assumptions": [],
+  "fixture_kind": "real"
+}

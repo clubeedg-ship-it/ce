@@ -1,0 +1,148 @@
+import fs from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { z } from 'zod';
+import { Store } from './store.ts';
+import { json, sha256, canonical } from './hash.ts';
+import { projectSchema, phaseSchema, phaseNames, surveySchema, skeletonSchema, shellSchema, moduleSchema, floorplanSchema, elevationSchema, recordSchema, assumptionSchema, type Project, type Shell, type Module, type Diagnostic } from './schemas.ts';
+import { DomainError, reject } from './errors.ts';
+import { gaps, solve } from './survey.ts';
+import { surveySvgs, moduleSvgs } from './svg.ts';
+
+export type Options = Record<string, string | boolean>;
+export type Result = { data: any; diagnostics?: Diagnostic[]; artifacts?: string[] };
+export const skill = `---\nname: ce\ndescription: Deterministic millimetre retail planning through the ce CLI\n---\n\nRun ce status at session start. Canonical JSON is authoritative. Never edit SVG, shell.locked.json, IFC or PNG artifacts. Never invent survey coordinates; report ce survey gaps and obtain explicit owner approval before ce survey assume. Fix hard_collisions, clearance_violations, circulation and vertical_clearance diagnostics before aesthetic snapshots. Run ce view selected to identify clicked elements; use ce plan or ce elev commands and rebuild. Run ce --help for the JSON command reference.\n`;
+export const readInput = (file: string) => JSON.parse(fs.readFileSync(file, 'utf8'));
+export const required = (o: Options, key: string): string => typeof o[key] === 'string' ? o[key] as string : reject('missing_option', `--${key} is required`);
+export const numeric = (o: Options, key: string, fallback?: number): number => {
+  if (o[key] === undefined && fallback !== undefined) return fallback;
+  const raw = required(o, key), n = Number(raw);
+  return raw.trim() && Number.isFinite(n) ? n : reject('invalid_number', `--${key} must be finite`);
+};
+export class Engine {
+  store: Store;
+  constructor(root: string) { this.store = new Store(root); }
+  project(): Project { if (!this.store.exists('.ce/project.json')) reject('not_initialized', 'Run ce init first'); return projectSchema.parse(this.store.read('.ce/project.json')); }
+  phases() { return z.array(phaseSchema).parse(this.store.read('.ce/phases.json')); }
+  survey() { return surveySchema.parse(this.store.read('survey/survey.json')); }
+  skeleton() { return skeletonSchema.parse(this.store.read('survey/skeleton.json')); }
+  modules(): Module[] { return this.store.list('modules').map(f => moduleSchema.parse(this.store.read(`modules/${f}`))); }
+  plan() { return floorplanSchema.parse(this.store.read('drawings/floorplan.state.json')); }
+  elev() { return elevationSchema.parse(this.store.read('drawings/elevations.state.json')); }
+  shell(): Shell {
+    if (!this.store.exists('survey/shell.locked.json')) reject('shell_unlocked', 'Survey shell is not locked');
+    const shell = shellSchema.parse(this.store.read('survey/shell.locked.json'));
+    if (shell.source_survey_sha256 !== sha256(this.survey()) || shell.source_skeleton_sha256 !== sha256(this.skeleton())) reject('invalidated_by_source_edit', 'Shell source has changed; re-lock the survey');
+    return shell;
+  }
+  staleFrom(id: string, include = false) {
+    const phases = this.phases();
+    const invalid = new Set([id]);
+    let changed = true;
+    while (changed) { changed = false; for (const p of phases) if (!invalid.has(p.id) && p.depends_on.some(d => invalid.has(d))) { invalid.add(p.id); changed = true; } }
+    for (const p of phases) if (invalid.has(p.id) && (p.id !== id || include)) p.status = 'stale';
+    return phases;
+  }
+  init(o: Options): Result {
+    if (this.store.exists('.ce/project.json')) reject('already_initialized', 'Project is already initialized');
+    const scopes = String(o.scope ?? 'interior').split(',');
+    const project = projectSchema.parse({ name: o.name ?? 'ce-project', units: 'mm', scopes, active_scope: scopes[0], ifc_epoch_unix: Math.floor(Date.now() / 1000), project_namespace: randomUUID(), rules: { main_aisle_min_mm: 1200, secondary_aisle_min_mm: 900, door_clearance_min_mm: 900, default_plenum_reserve_mm: 250, wall_snap_gap_mm: 20, tolerance_mm: 5 }, decisions_log: [] });
+    this.store.commit({ '.ce/project.json': json(project), '.ce/phases.json': json(phaseNames.map((id, i) => ({ id, status: i ? 'pending' : 'active', depends_on: i ? [phaseNames[i - 1]] : [] }))), 'survey/survey.json': json({ records: [], assumptions: [] }), 'survey/skeleton.json': json({ geometry: {}, constraints: [] }), 'drawings/floorplan.state.json': json({ bound_shell_sha256: '', instances: [], partitions: [] }), 'drawings/elevations.state.json': json({ bound_floorplan_sha256: '', overrides: [], annotations: [] }), '.pi/skills/ce/SKILL.md': skill });
+    for (const dir of ['modules', 'model', 'snapshots']) fs.mkdirSync(this.store.file(dir), { recursive: true });
+    return { data: { project, phases: this.phases() }, artifacts: ['.ce/project.json', '.ce/phases.json', '.pi/skills/ce/SKILL.md'] };
+  }
+  status(): Result {
+    const project = this.project(), phases = this.phases();
+    let shell: Shell | null = null, diagnostics = gaps(this.survey());
+    try { shell = this.shell(); } catch (e) { if (e instanceof DomainError) diagnostics.push(...e.diagnostics); else throw e; }
+    const invalid = diagnostics.some(d => d.code === 'invalidated_by_source_edit');
+    if (invalid) for (const p of phases) p.status = p.id === 'survey' ? 'active' : 'stale';
+    const data = { project, phases, lock_status: shell ? 'valid' : invalid ? 'invalidated_by_source_edit' : 'unlocked', shell_sha256: shell?.shell_sha256 ?? null, viewer: this.store.exists('.ce/viewer.pid') ? this.store.read('.ce/viewer.pid') : null, gate_blockers: diagnostics };
+    if (invalid) throw new DomainError(diagnostics, data);
+    return { data, diagnostics };
+  }
+  gate(phase: string): Diagnostic[] {
+    if (phase === 'survey') { this.shell(); return gaps(this.survey()); }
+    if (phase === 'modules') {
+      const modules = this.modules();
+      if (!modules.length) return [{ code: 'no_modules', message: 'Register at least one module' }];
+      return modules.flatMap(m => Object.entries(moduleSvgs(m)).filter(([file, text]) => !this.store.exists(file) || fs.readFileSync(this.store.file(file), 'utf8') !== text).map(([file]) => ({ code: 'module_svg_stale', message: file })));
+    }
+    return [{ code: 'gate_not_implemented', message: `${phase} gate not implemented yet` }];
+  }
+  phase(action: string, args: string[], o: Options): Result {
+    const phases = this.phases();
+    if (action === 'append') {
+      const scope = required(o, 'scope');
+      if (scope !== 'hvac') reject('unsupported_scope', 'Only hvac is supported');
+      if (phases.some(p => p.id.startsWith(scope + '_'))) reject('duplicate_scope', 'Scope already appended');
+      const names = ['modules', 'plan', 'elev', '3d'].map(s => scope + '_' + s);
+      const project = this.project();
+      if (!project.scopes.includes(scope)) project.scopes.push(scope);
+      this.store.commit({ '.ce/phases.json': json([...phases, ...names.map((id, i) => ({ id, status: 'pending', depends_on: [i ? names[i - 1] : 'model3d'] }))]), '.ce/project.json': json(project), 'drawings/hvac.state.json': json({ bound_shell_sha256: this.shell().shell_sha256, bound_floorplan_sha256: sha256(this.plan()), instances: [] }) });
+      return { data: { phases: this.phases() } };
+    }
+    const phase = phases.find(p => p.id === args[0]);
+    if (!phase) reject('unknown_phase', 'Unknown phase');
+    if (action === 'reopen') {
+      const updated = this.staleFrom(phase.id); updated.find(p => p.id === phase.id)!.status = 'active';
+      this.store.commit({ '.ce/phases.json': json(updated) }); return { data: updated };
+    }
+    if (action !== 'complete') reject('unknown_command', 'Use phase complete, reopen, or append');
+    if (phase.depends_on.some(id => phases.find(p => p.id === id)?.status !== 'completed')) reject('upstream_incomplete', 'Upstream phases must be completed');
+    const diagnostics = this.gate(phase.id);
+    if (diagnostics.length) throw new DomainError(diagnostics);
+    phase.status = 'completed';
+    for (const p of phases) if (p.depends_on.includes(phase.id) && p.status === 'pending') p.status = 'active';
+    this.store.commit({ '.ce/phases.json': json(phases) });
+    return { data: phases };
+  }
+  surveyCommand(action: string, args: string[], o: Options): Result {
+    let survey = this.survey(), skeleton = this.skeleton();
+    if (action === 'gaps') return { data: { gaps: gaps(survey) }, diagnostics: gaps(survey) };
+    if (action === 'svg') { let shell: Shell | undefined; try { shell = this.shell(); } catch (e) { if (!(e instanceof DomainError)) throw e; } const artifacts = surveySvgs(survey, shell); this.store.commit(artifacts); return { data: {}, artifacts: Object.keys(artifacts) }; }
+    if (action === 'lock') {
+      const old = this.store.exists('survey/shell.locked.json') ? shellSchema.parse(this.store.read('survey/shell.locked.json')) : undefined;
+      const shell = solve(survey, skeleton, this.project().rules.tolerance_mm, old);
+      const changes: Record<string, string> = { 'survey/shell.locked.json': json(shell), ...surveySvgs(survey, shell) };
+      if (old && old.shell_sha256 !== shell.shell_sha256) changes['.ce/phases.json'] = json(this.staleFrom('survey'));
+      this.store.commit(changes); return { data: shell, artifacts: Object.keys(changes) };
+    }
+    let project = this.project();
+    if (action === 'import') {
+      const input = readInput(args[0] ?? required(o, 'file'));
+      survey = surveySchema.parse(input.survey ?? input);
+      if (input.skeleton || o.skeleton) skeleton = skeletonSchema.parse(input.skeleton ?? readInput(required(o, 'skeleton')));
+    } else if (action === 'record') {
+      const record = recordSchema.parse(readInput(args[0] ?? required(o, 'file')));
+      if (survey.records.some(r => r.id === record.id)) reject('duplicate_record', 'Record already exists');
+      survey.records.push(record);
+    } else if (action === 'resolve') {
+      const r = survey.records.find(r => r.id === required(o, 'id'));
+      if (!r) reject('unknown_record', 'Record does not exist');
+      // Provenance readings are retained even after a verified resolution.
+      const resolution = readInput(args[0] ?? required(o, 'file'));
+      if (!resolution.source_ref || !resolution.raw_text) reject('missing_provenance', 'Resolution requires source_ref and raw_text');
+      Object.assign(r, recordSchema.parse({ ...r, ...resolution, id: r.id }));
+    } else if (action === 'assume') {
+      const target = required(o, 'target'), param = required(o, 'param');
+      const a = assumptionSchema.parse({ id: required(o, 'id'), target_ref: target, param, axis: required(o, 'axis'), datum_ref: required(o, 'datum'), value: numeric(o, 'value'), unit: o.unit ?? 'mm', rationale: required(o, 'rationale'), approved_by: required(o, 'by'), approved_at_iso: new Date().toISOString(), verify_on_site: true });
+      if (survey.assumptions.some(x => x.id === a.id || (x.target_ref === target && x.param === param))) reject('duplicate_assumption', 'Assumption already exists; resolve the record explicitly to replace it');
+      survey.assumptions.push(a);
+      const r = survey.records.find(r => r.id === target);
+      if (r) { r.assumption_ids = [...(r.assumption_ids ?? []), a.id]; r.status = 'assumed'; }
+      project.decisions_log.push({ ts: a.approved_at_iso, phase: 'survey', note: `[ASSUMED] ${target}.${param}=${a.value} ${a.unit}; ${a.approved_by}: ${a.rationale}` });
+    } else reject('unknown_command', 'Unknown survey command');
+    const phases = this.staleFrom('survey'); phases.find(p => p.id === 'survey')!.status = 'active';
+    this.store.commit({ 'survey/survey.json': json(surveySchema.parse(survey)), 'survey/skeleton.json': json(skeleton), '.ce/project.json': json(project), '.ce/phases.json': json(phases), ...surveySvgs(survey) });
+    return { data: { survey, skeleton }, diagnostics: gaps(survey) };
+  }
+  run(command: string, action: string, args: string[], o: Options): Result {
+    if (command === 'init') return this.init(o);
+    this.project();
+    if (command === 'status') return this.status();
+    if (command === 'undo') return { data: { restored: this.store.undo() } };
+    if (command === 'survey') return this.surveyCommand(action, args, o);
+    if (command === 'phase') return this.phase(action, args, o);
+    reject('unknown_command', `Unknown command ${command}`);
+  }
+}

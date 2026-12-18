@@ -1,0 +1,474 @@
+{
+  "geometry": {
+    "interior_polygon": [
+      [
+        0,
+        0
+      ],
+      [
+        {
+          "assumption": "SYN-001"
+        },
+        0
+      ],
+      [
+        {
+          "assumption": "SYN-002"
+        },
+        {
+          "assumption": "SYN-003"
+        }
+      ],
+      [
+        0,
+        {
+          "assumption": "SYN-004"
+        }
+      ],
+      [
+        0,
+        0
+      ]
+    ],
+    "walls": [
+      {
+        "id": "w_left",
+        "side": "left",
+        "start": [
+          0,
+          0
+        ],
+        "end": [
+          {
+            "assumption": "SYN-005"
+          },
+          0
+        ],
+        "thickness_mm": {
+          "assumption": "SYN-006"
+        },
+        "structural": true,
+        "inward_normal": [
+          0,
+          1
+        ]
+      },
+      {
+        "id": "w_rear",
+        "side": "rear",
+        "start": [
+          {
+            "assumption": "SYN-007"
+          },
+          0
+        ],
+        "end": [
+          {
+            "assumption": "SYN-008"
+          },
+          {
+            "assumption": "SYN-009"
+          }
+        ],
+        "thickness_mm": {
+          "assumption": "SYN-010"
+        },
+        "structural": true,
+        "inward_normal": [
+          -1,
+          0
+        ]
+      },
+      {
+        "id": "w_right",
+        "side": "right",
+        "start": [
+          {
+            "assumption": "SYN-011"
+          },
+          {
+            "assumption": "SYN-012"
+          }
+        ],
+        "end": [
+          0,
+          {
+            "assumption": "SYN-013"
+          }
+        ],
+        "thickness_mm": {
+          "assumption": "SYN-014"
+        },
+        "structural": true,
+        "inward_normal": [
+          0,
+          -1
+        ]
+      },
+      {
+        "id": "w_facade",
+        "side": "facade",
+        "start": [
+          0,
+          {
+            "assumption": "SYN-015"
+          }
+        ],
+        "end": [
+          0,
+          0
+        ],
+        "thickness_mm": {
+          "assumption": "SYN-016"
+        },
+        "structural": true,
+        "inward_normal": [
+          1,
+          0
+        ]
+      }
+    ],
+    "openings": [
+      {
+        "id": "entry",
+        "wall_id": "w_facade",
+        "kind": "door",
+        "offset_mm": {
+          "assumption": "SYN-017"
+        },
+        "width_mm": {
+          "assumption": "SYN-018"
+        },
+        "sill_z_mm": 0,
+        "head_z_mm": {
+          "assumption": "SYN-019"
+        }
+      }
+    ],
+    "obstacles": [
+      {
+        "id": "mk_01",
+        "kind": "service_cabinet",
+        "wall_id": "w_left",
+        "offset_mm": {
+          "assumption": "SYN-020"
+        },
+        "width_mm": {
+          "assumption": "SYN-021"
+        },
+        "depth_mm": {
+          "assumption": "SYN-022"
+        },
+        "height_mm": {
+          "assumption": "SYN-023"
+        },
+        "front_clearance_mm": {
+          "assumption": "SYN-024"
+        }
+      },
+      {
+        "id": "col_01",
+        "kind": "column",
+        "min_corner": [
+          {
+            "assumption": "SYN-025"
+          },
+          {
+            "assumption": "SYN-026"
+          }
+        ],
+        "size_mm": [
+          {
+            "assumption": "SYN-027"
+          },
+          {
+            "assumption": "SYN-028"
+          }
+        ],
+        "rot_deg": 0,
+        "height_mm": {
+          "assumption": "SYN-029"
+        }
+      },
+      {
+        "id": "stair_01",
+        "kind": "stair_zone",
+        "polygon": [
+          [
+            {
+              "assumption": "SYN-030"
+            },
+            {
+              "assumption": "SYN-031"
+            }
+          ],
+          [
+            {
+              "assumption": "SYN-032"
+            },
+            {
+              "assumption": "SYN-033"
+            }
+          ],
+          [
+            {
+              "assumption": "SYN-034"
+            },
+            {
+              "assumption": "SYN-035"
+            }
+          ],
+          [
+            {
+              "assumption": "SYN-036"
+            },
+            {
+              "assumption": "SYN-037"
+            }
+          ],
+          [
+            {
+              "assumption": "SYN-038"
+            },
+            {
+              "assumption": "SYN-039"
+            }
+          ]
+        ],
+        "access_sides": [
+          "front"
+        ],
+        "height_mm": {
+          "assumption": "SYN-040"
+        },
+        "risers": {
+          "assumption": "SYN-041"
+        }
+      },
+      {
+        "id": "bb_01",
+        "kind": "enclosed_block",
+        "polygon": [
+          [
+            {
+              "assumption": "SYN-042"
+            },
+            {
+              "assumption": "SYN-043"
+            }
+          ],
+          [
+            {
+              "assumption": "SYN-044"
+            },
+            {
+              "assumption": "SYN-045"
+            }
+          ],
+          [
+            {
+              "assumption": "SYN-046"
+            },
+            {
+              "assumption": "SYN-047"
+            }
+          ],
+          [
+            {
+              "assumption": "SYN-048"
+            },
+            {
+              "assumption": "SYN-049"
+            }
+          ],
+          [
+            {
+              "assumption": "SYN-050"
+            },
+            {
+              "assumption": "SYN-051"
+            }
+          ]
+        ],
+        "height_mm": {
+          "assumption": "SYN-052"
+        }
+      }
+    ],
+    "ceiling_zones": [
+      {
+        "id": "cz_front",
+        "polygon": [
+          [
+            0,
+            0
+          ],
+          [
+            {
+              "assumption": "SYN-053"
+            },
+            0
+          ],
+          [
+            {
+              "assumption": "SYN-054"
+            },
+            {
+              "assumption": "SYN-055"
+            }
+          ],
+          [
+            0,
+            {
+              "assumption": "SYN-056"
+            }
+          ],
+          [
+            0,
+            0
+          ]
+        ],
+        "clear_height_mm": {
+          "assumption": "SYN-057"
+        },
+        "plane": {
+          "a": {
+            "assumption": "SYN-058"
+          },
+          "b": 0,
+          "c": {
+            "assumption": "SYN-059"
+          }
+        },
+        "plenum_reserve_override_mm": null
+      },
+      {
+        "id": "cz_rear",
+        "polygon": [
+          [
+            {
+              "assumption": "SYN-060"
+            },
+            0
+          ],
+          [
+            {
+              "assumption": "SYN-061"
+            },
+            0
+          ],
+          [
+            {
+              "assumption": "SYN-062"
+            },
+            {
+              "assumption": "SYN-063"
+            }
+          ],
+          [
+            {
+              "assumption": "SYN-064"
+            },
+            {
+              "assumption": "SYN-065"
+            }
+          ],
+          [
+            {
+              "assumption": "SYN-066"
+            },
+            0
+          ]
+        ],
+        "clear_height_mm": {
+          "assumption": "SYN-067"
+        },
+        "plane": {
+          "a": 0,
+          "b": 0,
+          "c": {
+            "assumption": "SYN-068"
+          }
+        },
+        "plenum_reserve_override_mm": null
+      }
+    ],
+    "entry_corridor_anchor": [
+      {
+        "assumption": "SYN-069"
+      },
+      {
+        "assumption": "SYN-070"
+      }
+    ],
+    "circulation_targets": [
+      {
+        "id": "entry",
+        "segment": [
+          [
+            {
+              "assumption": "SYN-071"
+            },
+            {
+              "assumption": "SYN-072"
+            }
+          ],
+          [
+            {
+              "assumption": "SYN-073"
+            },
+            {
+              "assumption": "SYN-074"
+            }
+          ]
+        ],
+        "tier": "main"
+      },
+      {
+        "id": "rear",
+        "segment": [
+          [
+            {
+              "assumption": "SYN-075"
+            },
+            {
+              "assumption": "SYN-076"
+            }
+          ],
+          [
+            {
+              "assumption": "SYN-077"
+            },
+            {
+              "assumption": "SYN-078"
+            }
+          ]
+        ],
+        "tier": "main"
+      },
+      {
+        "id": "mk_service",
+        "segment": [
+          [
+            {
+              "assumption": "SYN-079"
+            },
+            {
+              "assumption": "SYN-080"
+            }
+          ],
+          [
+            {
+              "assumption": "SYN-081"
+            },
+            {
+              "assumption": "SYN-082"
+            }
+          ]
+        ],
+        "tier": "secondary"
+      }
+    ]
+  },
+  "constraints": []
+}
