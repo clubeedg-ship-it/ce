@@ -22,7 +22,7 @@ overwrite an initialized project. `pnpm demo --help` describes its flags.
 The executable works from any project directory, without a global installation:
 
 ```sh
-/Users/nano/work/ce/packages/cli/bin/ce.mjs status --pretty
+~/work/ce/packages/cli/bin/ce.mjs status --pretty
 ```
 
 Alternatively use `pnpm ce --root /absolute/project/path status` from this repository.
