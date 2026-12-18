@@ -1,4 +1,4 @@
-import type { Survey, Shell, Module, Floorplan, Diagnostic, Polygon } from './schemas.ts';
+import type { Survey, Shell, Module, Floorplan, Diagnostic, Polygon, Elevation } from './schemas.ts';
 import { sha256, round } from './hash.ts';
 import { footprint, obstaclePolygons } from './geometry.ts';
 
@@ -29,4 +29,25 @@ export function planSvg(shell: Shell, plan: Floorplan, modules: Module[], diagno
   }).join('');
   const conflicts = diagnostics.flatMap(d => Array.isArray(d.polygons) ? (d.polygons as Polygon[]).map(p => poly(p, 'class="conflict"')) : []).join('');
   return svg(`<g data-layer="shell">${poly(shell.interior_polygon, 'fill="#fff" stroke="#172b3a"')}${obstaclePolygons(shell).map(o => poly(o.polygon, `data-id="${esc(o.id)}" fill="#94a3b8" stroke="#172b3a"`)).join('')}</g><g data-layer="ceiling_zones">${shell.ceiling_zones.map(z => poly(z.polygon, 'fill="none" stroke="#d97706" stroke-dasharray="6 4"')).join('')}</g><g data-layer="ids">${objects}</g><g data-layer="clearances">${conflicts}</g><g data-layer="dimensions"><text x="0" y="-120">${Math.max(...shell.interior_polygon.map(p => p[0]))} mm overall; ${diagnostics.length} diagnostic(s)</text></g>`, [-300, -400, Math.max(...shell.interior_polygon.map(p => p[0])) + 600, Math.max(...shell.interior_polygon.map(p => p[1])) + 800], { shell, plan, modules, diagnostics });
+}
+export function elevationSvgs(shell: Shell, plan: Floorplan, modules: Module[], elevation: Elevation): Record<string, string> {
+  return Object.fromEntries([...shell.walls].sort((a, b) => a.id.localeCompare(b.id)).map(w => {
+    const tx = w.inward_normal[1], ty = -w.inward_normal[0], length = Math.hypot(w.end[0] - w.start[0], w.end[1] - w.start[1]);
+    const along = (p: [number, number]) => (p[0] - w.start[0]) * tx + (p[1] - w.start[1]) * ty;
+    const objects = [...plan.instances].sort((a, b) => a.id.localeCompare(b.id)).map(i => {
+      const m = modules.find(m => m.id === i.module_id)!, coords = footprint(i, m).map(along), start = Math.min(...coords), width = Math.max(...coords) - start;
+      const h = elevation.overrides.find(o => o.id === i.id)?.height_mm ?? i.height_override_mm ?? m.dimensions_mm.height;
+      return `<g data-id="${esc(i.id)}" data-module="${esc(m.id)}"><rect x="${round(start)}" y="${-h}" width="${round(width)}" height="${h}" fill="#cbd5e1" stroke="#334155"/><text x="${round(start)}" y="${-h - 100}">${esc(i.id)} ${h} mm</text></g>`;
+    }).join('');
+    const ceilings = shell.ceiling_zones.map(z => {
+      const distances = z.polygon.filter(p => Math.abs((p[0] - w.start[0]) * w.inward_normal[0] + (p[1] - w.start[1]) * w.inward_normal[1]) < 0.01).map(along);
+      if (distances.length < 2) return '';
+      const start = Math.max(0, Math.min(...distances)), end = Math.min(length, Math.max(...distances));
+      const height = (d: number) => z.plane.a * (w.start[0] + tx * d) + z.plane.b * (w.start[1] + ty * d) + z.plane.c;
+      const reserve = z.plenum_reserve_override_mm ?? 0;
+      return `<line x1="${start}" x2="${end}" y1="${-round(height(start))}" y2="${-round(height(end))}" stroke="#d97706"/><line x1="${start}" x2="${end}" y1="${-round(height(start) - reserve)}" y2="${-round(height(end) - reserve)}" stroke="#8b5cf6" stroke-dasharray="6 4"/>`;
+    }).join('');
+    const annotations = elevation.annotations.filter(a => a.wall_id === w.id).sort((a, b) => a.id.localeCompare(b.id)).map(a => `<g data-id="${esc(a.id)}"><rect x="${a.along_mm}" y="${-a.z_max}" width="${a.width_mm}" height="${a.z_max - a.z_min}" fill="${a.kind === 'ac_keepout' ? '#dc262633' : '#0ea5e922'}" stroke="#0ea5e9"/><text x="${a.along_mm}" y="${-a.z_max - 100}">${esc(a.text ?? a.kind)}</text></g>`).join('');
+    return [`drawings/elev_${w.id}.svg`, svg(`<g data-layer="shell"><line x1="0" x2="${length}" y1="0" y2="0" stroke="#172b3a"/></g><g data-layer="ceiling_zones">${ceilings}</g><g data-layer="ids">${objects}${annotations}</g>`, [-300, -4200, length + 600, 4500], { shell, plan, modules, elevation, wall: w.id })];
+  }));
 }

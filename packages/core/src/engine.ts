@@ -3,10 +3,12 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { Store } from './store.ts';
 import { json, sha256, canonical } from './hash.ts';
-import { projectSchema, phaseSchema, phaseNames, surveySchema, skeletonSchema, shellSchema, moduleSchema, floorplanSchema, elevationSchema, recordSchema, assumptionSchema, type Project, type Shell, type Module, type Diagnostic } from './schemas.ts';
+import { projectSchema, phaseSchema, phaseNames, surveySchema, skeletonSchema, shellSchema, moduleSchema, instanceSchema, floorplanSchema, elevationSchema, annotationSchema, recordSchema, assumptionSchema, type Floorplan, type Project, type Shell, type Module, type Diagnostic } from './schemas.ts';
 import { DomainError, reject } from './errors.ts';
 import { gaps, solve } from './survey.ts';
-import { surveySvgs, moduleSvgs } from './svg.ts';
+import { surveySvgs, moduleSvgs, planSvg, elevationSvgs } from './svg.ts';
+import { validate, vertical } from './spatial.ts';
+import { snap } from './geometry.ts';
 
 export type Options = Record<string, string | boolean>;
 export type Result = { data: any; diagnostics?: Diagnostic[]; artifacts?: string[] };
@@ -67,6 +69,8 @@ export class Engine {
       if (!modules.length) return [{ code: 'no_modules', message: 'Register at least one module' }];
       return modules.flatMap(m => Object.entries(moduleSvgs(m)).filter(([file, text]) => !this.store.exists(file) || fs.readFileSync(this.store.file(file), 'utf8') !== text).map(([file]) => ({ code: 'module_svg_stale', message: file })));
     }
+    if (phase === 'floorplan') { const shell = this.shell(); this.checkBinding(shell); return validate(shell, this.plan(), this.modules(), this.project(), this.elev()); }
+    if (phase === 'elevations') { const shell = this.shell(); this.checkBinding(shell); const elev = this.elev(); if (elev.bound_floorplan_sha256 !== sha256(this.plan())) return [{ code: 'stale_elevations', message: 'Run ce elev sync' }]; return validate(shell, this.plan(), this.modules(), this.project(), elev); }
     return [{ code: 'gate_not_implemented', message: `${phase} gate not implemented yet` }];
   }
   phase(action: string, args: string[], o: Options): Result {
@@ -156,6 +160,76 @@ export class Engine {
     if (previous && geometryHash(previous) !== m.module_sha256 && this.plan().instances.some(i => i.module_id === m.id)) artifacts['.ce/phases.json'] = json(this.staleFrom('floorplan', true));
     this.store.commit(artifacts); return { data: m, artifacts: Object.keys(artifacts) };
   }
+  checkBinding(shell: Shell) {
+    if (this.plan().bound_shell_sha256 !== shell.shell_sha256) reject('stale_floorplan', 'Floorplan shell binding is stale; run ce plan rebase');
+  }
+  planCommand(action: string, args: string[], o: Options): Result {
+    const shell = this.shell(), modules = this.modules();
+    let plan = this.plan();
+    if (!plan.bound_shell_sha256 && !plan.instances.length) plan.bound_shell_sha256 = shell.shell_sha256;
+    if (action !== 'rebase' && plan.bound_shell_sha256 !== shell.shell_sha256) reject('stale_floorplan', 'Run ce plan rebase');
+    if (action === 'list') return { data: plan };
+    const apply = (op: any) => {
+      if (!op || typeof op !== 'object') reject('invalid_operation', 'Operation must be an object');
+      if (op.op === 'place') {
+        const i = instanceSchema.parse(op.instance), m = modules.find(m => m.id === i.module_id);
+        if (!m) reject('unknown_module', 'Module not registered');
+        if (plan.instances.some(v => v.id === i.id)) reject('duplicate_instance', 'Instance ID already exists');
+        if (i.snap && !shell.walls.some(w => w.id === i.snap!.wall_id)) reject('unknown_wall', 'Snap host is missing');
+        plan.instances.push(snap(i, m, shell)); return;
+      }
+      const i = plan.instances.find(v => v.id === op.id);
+      if (!i) reject('unknown_instance', 'Instance ID not found');
+      const m = modules.find(m => m.id === i.module_id); if (!m) reject('unknown_module', 'Instance module missing');
+      if (op.op === 'remove') { plan.instances = plan.instances.filter(v => v.id !== op.id); return; }
+      if (op.op === 'move') {
+        if (op.along_wall !== undefined) { if (!i.snap) reject('not_snapped', 'Instance is not snapped to a wall'); i.snap.along_mm = z.number().finite().nonnegative().parse(op.along_wall); Object.assign(i, snap(i, m, shell)); }
+        else { i.x = z.number().finite().parse(op.x); i.y = z.number().finite().parse(op.y); delete i.snap; }
+      } else if (op.op === 'rotate') { i.rot_deg = z.number().finite().parse(op.rot_deg); delete i.snap; }
+      else reject('unknown_operation', 'Unknown batch operation');
+    };
+    if (action === 'place') apply({ op: 'place', instance: readInput(args[0] ?? required(o, 'file')) });
+    else if (action === 'batch') { const ops = z.array(z.unknown()).parse(readInput(args[0] ?? required(o, 'file'))); for (const op of ops) apply(op); }
+    else if (action === 'move') apply({ op: 'move', id: required(o, 'id'), ...(o['along-wall'] !== undefined ? { along_wall: numeric(o, 'along-wall') } : { x: numeric(o, 'x'), y: numeric(o, 'y') }) });
+    else if (action === 'rotate') apply({ op: 'rotate', id: required(o, 'id'), rot_deg: numeric(o, 'rot') });
+    else if (action === 'remove') apply({ op: 'remove', id: args[0] ?? required(o, 'id') });
+    else if (action === 'rebase') {
+      for (const i of plan.instances) {
+        if (i.snap && !shell.walls.some(w => w.id === i.snap?.wall_id)) i.stale_invalid = true;
+        else { const m = modules.find(m => m.id === i.module_id); if (!m) reject('unknown_module', `Missing module ${i.module_id}`); Object.assign(i, snap(i, m, shell)); delete i.stale_invalid; }
+      }
+      plan.bound_shell_sha256 = shell.shell_sha256;
+    } else if (action !== 'validate') reject('unknown_command', 'Unknown plan command');
+    plan = floorplanSchema.parse(canonical(plan));
+    const diagnostics = validate(shell, plan, modules, this.project(), this.elev());
+    const structural = diagnostics.filter(d => ['unknown_module', 'duplicate_instance', 'out_of_shell'].includes(d.code));
+    if (structural.length || (diagnostics.length && (!o['allow-violations'] || action === 'batch' || action === 'validate'))) throw new DomainError(diagnostics);
+    if (action === 'validate') return { data: { valid: true, plan_sha256: sha256(plan) }, diagnostics };
+    const phases = this.staleFrom('floorplan'); phases.find(p => p.id === 'floorplan')!.status = 'active';
+    const changes = { 'drawings/floorplan.state.json': json(plan), 'drawings/floorplan.svg': planSvg(shell, plan, modules, diagnostics), '.ce/phases.json': json(phases) };
+    this.store.commit(changes); return { data: plan, diagnostics, artifacts: Object.keys(changes) };
+  }
+  elevCommand(action: string, args: string[], o: Options): Result {
+    const shell = this.shell(); this.checkBinding(shell);
+    const plan = this.plan(), modules = this.modules(); let elev = this.elev();
+    if (action !== 'sync' && elev.bound_floorplan_sha256 !== sha256(plan)) reject('stale_elevations', 'Run ce elev sync');
+    if (action === 'sync') { elev.bound_floorplan_sha256 = sha256(plan); elev.overrides = elev.overrides.filter(v => plan.instances.some(i => i.id === v.id)); }
+    else if (action === 'set') {
+      const id = required(o, 'id'); if (!plan.instances.some(i => i.id === id)) reject('unknown_instance', 'Instance ID not found');
+      elev.overrides = [...elev.overrides.filter(v => v.id !== id), { id, height_mm: numeric(o, 'height') }];
+    } else if (action === 'annotate') {
+      const a = annotationSchema.parse(readInput(args[0] ?? required(o, 'file')));
+      elev.annotations = [...elev.annotations.filter(v => v.id !== a.id), a];
+    } else if (action !== 'validate') reject('unknown_command', 'Unknown elevation command');
+    elev = elevationSchema.parse(elev);
+    const diagnostics = validate(shell, plan, modules, this.project(), elev);
+    if (diagnostics.length && (!o['allow-violations'] || action === 'validate')) throw new DomainError(diagnostics);
+    if (action === 'validate') return { data: { valid: true }, diagnostics };
+    const phases = this.staleFrom('elevations'); phases.find(p => p.id === 'elevations')!.status = 'active';
+    const drawingShell = { ...shell, ceiling_zones: shell.ceiling_zones.map(z => ({ ...z, plenum_reserve_override_mm: z.plenum_reserve_override_mm ?? this.project().rules.default_plenum_reserve_mm })) };
+    const changes = { 'drawings/elevations.state.json': json(elev), ...elevationSvgs(drawingShell, plan, modules, elev), '.ce/phases.json': json(phases) };
+    this.store.commit(changes); return { data: elev, diagnostics, artifacts: Object.keys(changes) };
+  }
   run(command: string, action: string, args: string[], o: Options): Result {
     if (command === 'init') return this.init(o);
     this.project();
@@ -164,6 +238,8 @@ export class Engine {
     if (command === 'survey') return this.surveyCommand(action, args, o);
     if (command === 'phase') return this.phase(action, args, o);
     if (command === 'module') return this.moduleCommand(action, args, o);
+    if (command === 'plan') return this.planCommand(action, args, o);
+    if (command === 'elev') return this.elevCommand(action, args, o);
     reject('unknown_command', `Unknown command ${command}`);
   }
 }

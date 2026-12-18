@@ -1,4 +1,4 @@
-import { differenceD, intersectD, unionD, inflatePathsD, FillRule, JoinType, EndType, pointInPolygonD, areaD } from 'clipper2-ts';
+import { differenceD, intersectD, unionD, inflatePathsD, FillRule, JoinType, EndType, pointInPolygonD, PointInPolygonResult } from 'clipper2-ts';
 import type { Polygon, Point, Shell, Instance, Module } from './schemas.ts';
 import { round } from './hash.ts';
 
@@ -12,7 +12,7 @@ export const difference = (a: Polygon[], b: Polygon[]) => fromD(differenceD(a.ma
 export const union = (a: Polygon[]) => fromD(unionD(a.map(pathD), FillRule.NonZero, 3));
 export const offset = (a: Polygon[], delta: number) => fromD(inflatePathsD(a.map(pathD), delta, JoinType.Round, EndType.Polygon, 2, 3, 0.05));
 export const totalArea = (polys: Polygon[]) => Math.abs(polys.reduce((sum, p) => sum + signedArea(p), 0));
-export const contains = (poly: Polygon, p: Point) => pointInPolygonD({ x: p[0], y: p[1] }, pathD(poly), 3) !== 0;
+export const contains = (poly: Polygon, p: Point) => pointInPolygonD({ x: p[0], y: p[1] }, pathD(poly), 3) !== PointInPolygonResult.IsOutside;
 export const rect = (x: number, y: number, width: number, depth: number): Polygon => close([[x, y], [x + width, y], [x + width, y + depth], [x, y + depth]]);
 export function simple(poly: Polygon): boolean {
   if (poly.length < 4 || poly[0][0] !== poly.at(-1)![0] || poly[0][1] !== poly.at(-1)![1]) return false;
