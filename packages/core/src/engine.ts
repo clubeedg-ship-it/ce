@@ -136,6 +136,26 @@ export class Engine {
     this.store.commit({ 'survey/survey.json': json(surveySchema.parse(survey)), 'survey/skeleton.json': json(skeleton), '.ce/project.json': json(project), '.ce/phases.json': json(phases), ...surveySvgs(survey) });
     return { data: { survey, skeleton }, diagnostics: gaps(survey) };
   }
+  moduleCommand(action: string, args: string[], o: Options): Result {
+    const modules = this.modules();
+    if (action === 'list') return { data: modules };
+    if (action === 'inspect') { const m = modules.find(m => m.id === args[0]); if (!m) reject('unknown_module', 'Module not registered'); return { data: m }; }
+    if (action === 'remove') {
+      const m = modules.find(m => m.id === args[0]); if (!m) reject('unknown_module', 'Module not registered');
+      if (this.plan().instances.some(i => i.module_id === m.id)) reject('module_in_use', 'Remove module instances first');
+      this.store.commit({ [`modules/${m.id}.json`]: null, [`modules/${m.id}.plan.svg`]: null, [`modules/${m.id}.elev.svg`]: null }); return { data: { removed: m.id } };
+    }
+    if (!['define', 'update'].includes(action)) reject('unknown_command', 'Unknown module command');
+    const m = moduleSchema.parse(readInput(args[0] ?? required(o, 'file')));
+    const previous = modules.find(v => v.id === m.id);
+    if (action === 'define' && previous) reject('duplicate_module', 'Module already exists');
+    if (action === 'update' && !previous) reject('unknown_module', 'Module not registered');
+    const geometryHash = (m: Module) => sha256({ dimensions_mm: m.dimensions_mm, anchor: m.anchor, clearances_mm: m.clearances_mm, clearance_mode: m.clearance_mode, height_constraints: m.height_constraints, vertical_features: m.vertical_features });
+    m.module_sha256 = geometryHash(m);
+    const artifacts = { [`modules/${m.id}.json`]: json(m), ...moduleSvgs(m) };
+    if (previous && geometryHash(previous) !== m.module_sha256 && this.plan().instances.some(i => i.module_id === m.id)) artifacts['.ce/phases.json'] = json(this.staleFrom('floorplan', true));
+    this.store.commit(artifacts); return { data: m, artifacts: Object.keys(artifacts) };
+  }
   run(command: string, action: string, args: string[], o: Options): Result {
     if (command === 'init') return this.init(o);
     this.project();
@@ -143,6 +163,7 @@ export class Engine {
     if (command === 'undo') return { data: { restored: this.store.undo() } };
     if (command === 'survey') return this.surveyCommand(action, args, o);
     if (command === 'phase') return this.phase(action, args, o);
+    if (command === 'module') return this.moduleCommand(action, args, o);
     reject('unknown_command', `Unknown command ${command}`);
   }
 }

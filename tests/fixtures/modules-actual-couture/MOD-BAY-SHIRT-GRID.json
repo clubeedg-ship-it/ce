@@ -1,0 +1,39 @@
+{
+  "id": "MOD-BAY-SHIRT-GRID",
+  "category": "perimeter_bay",
+  "ifc_class": "IfcFurnitureType",
+  "anchor": "back_left",
+  "dimensions_mm": {
+    "width": 1200,
+    "depth": 400,
+    "height": 2400
+  },
+  "height_constraints": {
+    "min_ceiling_mm": 2550,
+    "top_service_gap_mm": 150,
+    "parametric_height": {
+      "min_mm": 2100,
+      "max_mm": 2650
+    }
+  },
+  "clearance_mode": "edge_strips",
+  "clearances_mm": {
+    "front": 900,
+    "back": 0,
+    "left": 0,
+    "right": 0
+  },
+  "vertical_features": [
+    {
+      "type": "body",
+      "z_min": 0,
+      "z_max": 2400
+    }
+  ],
+  "materials": {
+    "frame": "black_steel",
+    "carcass": "light_oak",
+    "accent": "led_warm_3000k"
+  },
+  "provenance": "Illustrative Actual Couture style template; dimensions not verified against manufacturer drawings"
+}
